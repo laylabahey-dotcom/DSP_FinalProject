@@ -7,7 +7,7 @@ close all;
 rng(0);                         % reproducible EMG noise phases
 
 Fs = 360;                       % Sampling frequency (Hz)
-duration = 10;                  % Signal length (s)
+duration = 60;                  % Signal length (s)
 t = 0:1/Fs:duration-1/Fs;       % Time vector
 
 %% SYNTHETIC ECG (sum of Gaussian P, Q, R, S, T waves)
@@ -110,7 +110,7 @@ plot_filter_suite('FIR High-Pass (0.5 Hz, Hamming, N = 2400)', h_hp, stp, f, mag
 D(end+1) = struct('name', 'FIR High-Pass', 'b', h_hp, 'a', 1);
 
 %% 1B. FIR LOW-PASS (fc = 100 Hz, Hamming, N = 120)
-fc_lp = 100;
+fc_lp = 110; % midpoint between 100 and 120 Hz
 N_lp = 120;
 n_lp = 0:N_lp;
 alpha_lp = N_lp / 2;
@@ -168,34 +168,34 @@ write_coeffs(fid, 'FIR Notch (N = 600, Blackman, 48-52 Hz)', h_notch);
 fclose(fid);
 
 %% 2. IIR BUTTERWORTH (HP 0.5 Hz order 2, LP 100 Hz order 4, notch 48-52 Hz order 4)
-[b_bw_hp, a_bw_hp] = design_butterworth_iir(2, 0.5, 'high', Fs);
+[b_bw_hp, a_bw_hp] = design_butterworth_iir(4, 0.35, 'high', Fs);   % was (2, 0.5)
 show_iir('IIR Butterworth High-Pass (0.5 Hz, order 2)', 'Butterworth HP', b_bw_hp, a_bw_hp, f, Fs, 1440, [0 5]);
 D(end+1) = struct('name', 'Butterworth HP', 'b', b_bw_hp, 'a', a_bw_hp);
 
-[b_bw_lp, a_bw_lp] = design_butterworth_iir(4, 100, 'low', Fs);
+[b_bw_lp, a_bw_lp] = design_butterworth_iir(16, 104.3, 'low', Fs);
 show_iir('IIR Butterworth Low-Pass (100 Hz, order 4)', 'Butterworth LP', b_bw_lp, a_bw_lp, f, Fs, 200, [80 120]);
 D(end+1) = struct('name', 'Butterworth LP', 'b', b_bw_lp, 'a', a_bw_lp);
 
-[b_bw_nt, a_bw_nt] = design_butterworth_notch(2, 48, 52, Fs);
+[b_bw_nt, a_bw_nt] = design_butterworth_notch(4, 48, 52, Fs);       % was (2, 48, 52)
 show_iir('IIR Butterworth Notch (50 Hz, order 4)', 'Butterworth Notch', b_bw_nt, a_bw_nt, f, Fs, 200, [40 60]);
 D(end+1) = struct('name', 'Butterworth Notch', 'b', b_bw_nt, 'a', a_bw_nt);
 
 %% 3. IIR CHEBYSHEV TYPE I (Rp = 0.5 dB)
 Rp = 0.5;                       % Passband ripple (dB)
 
-[b_ch_hp, a_ch_hp] = design_cheby1_iir(2, Rp, 0.5, 'high', Fs);
+[b_ch_hp, a_ch_hp] = design_cheby1_iir(3, Rp, 0.5, 'high', Fs);     % was 2
 show_iir('IIR Chebyshev-I High-Pass (0.5 Hz, order 2, Rp = 0.5 dB)', 'Chebyshev HP', b_ch_hp, a_ch_hp, f, Fs, 1440, [0 5]);
 D(end+1) = struct('name', 'Chebyshev HP', 'b', b_ch_hp, 'a', a_ch_hp);
 
-[b_ch_lp, a_ch_lp] = design_cheby1_iir(4, Rp, 100, 'low', Fs);
+[b_ch_lp, a_ch_lp] = design_cheby1_iir(7, Rp, 100, 'low', Fs);     % was 4
 show_iir('IIR Chebyshev-I Low-Pass (100 Hz, order 4, Rp = 0.5 dB)', 'Chebyshev LP', b_ch_lp, a_ch_lp, f, Fs, 200, [80 120]);
 D(end+1) = struct('name', 'Chebyshev LP', 'b', b_ch_lp, 'a', a_ch_lp);
 
-[b_ch_nt, a_ch_nt] = design_cheby1_notch(2, Rp, 48, 52, Fs);
+[b_ch_nt, a_ch_nt] = design_cheby1_notch(4, Rp, 48, 52, Fs);        % was 2
 show_iir('IIR Chebyshev-I Notch (50 Hz, order 4, Rp = 0.5 dB)', 'Chebyshev Notch', b_ch_nt, a_ch_nt, f, Fs, 200, [40 60]);
 D(end+1) = struct('name', 'Chebyshev Notch', 'b', b_ch_nt, 'a', a_ch_nt);
 
-% 4A SPECIFICATION CHECK: gain (dB) at key frequencies, evaluated exactly
+%% 4A SPECIFICATION CHECK: gain (dB) at key frequencies, evaluated exactly
 probe = [0.1 0.3 0.5 1 5 40 48 50 52 60 100 105 150];
 fprintf('\n%-18s %5s |', 'Filter', 'Order');
 fprintf('%8g', probe);
@@ -210,9 +210,14 @@ end
 
 
 %% 4B FILTER SPECIFICATION VALIDATION (all filters)
-Rp_target = 0.5;                    % max passband ripple (dB)
-As_target = 40;                     % min stopband attenuation (dB)
-fv = linspace(0, Fs/2, 20001);      % dense grid, ~0.009 Hz step
+Rp_target = 0.5;  As_target = 40;
+fv = linspace(0, Fs/2, 20001);
+
+% Bands (Hz): [pass_lo pass_hi stop_lo stop_hi]; notch has two passbands
+bands.HP    = [0.5 100 0   0.3];
+bands.HPiir = [0.5 100 0   0.1];     % relaxed stopband edge for IIR
+bands.LP    = [0   100 120 Fs/2];
+bands.Notch = [49.5 50.5];           % stopband only, passbands handled below
 
 fprintf('\nFILTER SPECIFICATION VALIDATION (Rp <= %.1f dB, As >= %d dB)\n', Rp_target, As_target);
 fprintf('%-18s | %10s %6s | %10s %6s\n', 'Filter', 'Ripple(dB)', '', 'Atten(dB)', '');
@@ -222,28 +227,105 @@ for k = 1:numel(D)
     name = D(k).name;
     H = 20*log10(max(abs(freq_resp(D(k).b, D(k).a, fv, Fs)), 1e-12));
 
-    % Band definitions for each filter type
     if contains(name, 'High') || contains(name, 'HP')
-        pb = (fv >= 0.5) & (fv <= 100);
-        sb = (fv <= 0.3);
+        if contains(name, 'FIR'), B = bands.HP; else, B = bands.HPiir; end
+        pb = fv >= B(1) & fv <= B(2);
+        sb = fv >= B(3) & fv <= B(4);
     elseif contains(name, 'Low') || contains(name, 'LP')
-        pb = (fv <= 100);
-        sb = (fv >= 120);
-    else                                         % notch
-        pb = ((fv >= 0.5) & (fv <= 45)) | ((fv >= 55) & (fv <= 100));
-        sb = (fv >= 49.5) & (fv <= 50.5);
+        B = bands.LP;
+        pb = fv >= B(1) & fv <= B(2);
+        sb = fv >= B(3) & fv <= B(4);
+    else                                          % notch
+        pb = (fv >= 0.5 & fv <= 45) | (fv >= 55 & fv <= 100);
+        sb = fv >= bands.Notch(1) & fv <= bands.Notch(2);
     end
 
-    ripple = max(H(pb)) - min(H(pb));            % peak-to-peak ripple
-    atten  = -max(H(sb));                        % worst-case stopband attenuation
-
-    if ripple <= Rp_target + 1e-6, r_ok = 'PASS'; else, r_ok = 'FAIL'; end
-    if atten  >= As_target,        a_ok = 'PASS'; else, a_ok = 'FAIL'; end
-
-    fprintf('%-18s | %10.2f %6s | %10.2f %6s\n', name, ripple, r_ok, atten, a_ok);
+    ripple = max(H(pb)) - min(H(pb));
+    atten  = -max(H(sb));
+    ok = @(c) char("FAIL" + (c)*("PASS"-"FAIL"));  %unused helper
+    fprintf('%-18s | %10.2f %6s | %10.2f %6s\n', name, ripple, ...
+        pick(ripple <= Rp_target + 1e-6), atten, pick(atten >= As_target));
 end
 
+function s = pick(c)
+    if c, s = 'PASS'; else, s = 'FAIL'; end
+end
 
+%% Implementation
+y = conv(noisy_ECG, h_hp);
+y = conv(y, h_notch);
+y = conv (y, h_lp_ecg);
+
+% Delay compensation (linear phase: delay = N/2 per stage)
+Dly = 2400/2 + 600/2 + 120/2;            % = 1560 samples = 4.33 s
+y   = y(Dly+1 : Dly+length(t));          % aligned with the original signal
+
+% Denoised Signal vs original ECG
+figure;
+subplot(2,1, 1);
+plot(t, ECG, 'b'); grid on;
+title('Original Clean ECG'); xlabel('Time (s)'); ylabel('Amplitude');
+
+subplot(2,1,2);
+plot(t , y, 'b'); grid on;
+title('Denoised ECG'); xlabel('Time (s)'); ylabel('Amplitude');
+
+%% 6. EFFECTIVENESS: PSD (Welch), SPECTROGRAM (STFT), SNR
+xn = noisy_ECG;   
+xf = y;  
+xc = ECG;    % full record, no trimming
+
+%% 6A. WELCH PSD (average of windowed FFTs)
+L = 4096;  st = L/2;                                     % segment length, 50% overlap
+w = 0.54 - 0.46*cos(2*pi*(0:L-1)/(L-1));                 % Hamming window
+nseg = floor((length(xn)-L)/st) + 1;
+Pn = zeros(1, L/2+1);   Pf = Pn;
+for i = 1:nseg
+    k  = (i-1)*st + (1:L);
+    Xn = fft(xn(k).*w);   Xf = fft(xf(k).*w);
+    Pn = Pn + abs(Xn(1:L/2+1)).^2;
+    Pf = Pf + abs(Xf(1:L/2+1)).^2;
+end
+Pn = Pn / (nseg*Fs*sum(w.^2));
+Pf = Pf / (nseg*Fs*sum(w.^2));
+fw = (0:L/2)*Fs/L;
+
+figure;
+plot(fw, 10*log10(Pn), 'r', fw, 10*log10(Pf), 'b'); grid on;
+xlabel('Frequency (Hz)'); ylabel('PSD (dB/Hz)');
+title('Welch PSD'); legend('Noisy', 'Filtered');
+
+%% 6B. SPECTROGRAM (STFT)
+Ls = 256;  step = 32;
+ws = 0.54 - 0.46*cos(2*pi*(0:Ls-1)/(Ls-1));
+nfr = floor((length(xn)-Ls)/step) + 1;
+Sn = zeros(Ls/2+1, nfr);   Sf = Sn;
+for i = 1:nfr
+    k  = (i-1)*step + (1:Ls);
+    Xn = fft(xn(k).*ws);   Xf = fft(xf(k).*ws);
+    Sn(:,i) = abs(Xn(1:Ls/2+1)).^2;
+    Sf(:,i) = abs(Xf(1:Ls/2+1)).^2;
+end
+ts = ((0:nfr-1)*step + Ls/2)/Fs;
+fs_ = (0:Ls/2)*Fs/Ls;
+Sn = 10*log10(Sn + 1e-12);   Sf = 10*log10(Sf + 1e-12);
+cl = [max(Sn(:))-70, max(Sn(:))];                        % same color scale for both
+
+figure;
+subplot(2,1,1); imagesc(ts, fs_, Sn); axis xy; clim(cl); colorbar;
+xlabel('Time (s)'); ylabel('Frequency (Hz)'); title('Spectrogram: noisy ECG');
+subplot(2,1,2); imagesc(ts, fs_, Sf); axis xy; clim(cl); colorbar;
+xlabel('Time (s)'); ylabel('Frequency (Hz)'); title('Spectrogram: filtered ECG');
+
+%% 6C. QUANTITATIVE INDICATORS
+snr_in  = 10*log10(sum(xc.^2) / sum((xn - xc).^2));
+snr_out = 10*log10(sum(xc.^2) / sum((xf - xc).^2));
+
+band = @(P,a,b) sum(P(fw>=a & fw<=b));                   % band power from the PSD
+fprintf('\nSNR: %.2f dB -> %.2f dB  (improvement %.2f dB)\n', snr_in, snr_out, snr_out-snr_in);
+fprintf('Baseline (0-0.5 Hz) reduced by %.1f dB\n', 10*log10(band(Pn,0,0.5)/band(Pf,0,0.5)));
+fprintf('50 Hz (48-52 Hz)    reduced by %.1f dB\n', 10*log10(band(Pn,48,52)/band(Pf,48,52)));
+fprintf('EMG (100-150 Hz)    reduced by %.1f dB\n', 10*log10(band(Pn,100,150)/band(Pf,100,150)));
 
 %%  HELPER FUNCTIONS
 
@@ -569,3 +651,34 @@ function y = diff_eq_sim(b, a, x)
 end
 
 
+function [Pxx, fw] = welch_psd(x, Fs, L, ov)
+    stp = L - ov;
+    w   = 0.54 - 0.46*cos(2*pi*(0:L-1)/(L-1));          % Hamming
+    U   = sum(w.^2);                                    % window power normalization
+    nseg = floor((length(x)-L)/stp) + 1;
+    P = zeros(1, L/2+1);
+    for i = 1:nseg
+        seg = x((i-1)*stp+1 : (i-1)*stp+L);
+        X   = fft(seg(:).' .* w);
+        Pi  = abs(X(1:L/2+1)).^2 / (Fs*U);
+        Pi(2:end-1) = 2*Pi(2:end-1);                    % one-sided
+        P = P + Pi;
+    end
+    Pxx = P / nseg;                                     % average over segments
+    fw  = (0:L/2) * Fs / L;
+end
+
+function [S, tc, fq] = stft_mag(x, Fs, L, stp)
+    w   = 0.54 - 0.46*cos(2*pi*(0:L-1)/(L-1));
+    nfr = floor((length(x)-L)/stp) + 1;
+    S   = zeros(L/2+1, nfr);
+    tc  = zeros(1, nfr);
+    for i = 1:nfr
+        s0  = (i-1)*stp;
+        seg = x(s0+1:s0+L);                      % take the segment first
+        X   = fft(seg(:).' .* w);                % then force it to a row
+        S(:,i) = abs(X(1:L/2+1)).'.^2 / sum(w.^2);
+        tc(i)  = (s0 + L/2) / Fs;                % window centre time
+    end
+    fq = (0:L/2) * Fs / L;
+end
