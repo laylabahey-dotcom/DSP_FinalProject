@@ -10,7 +10,7 @@ Fs = 360;                       % Sampling frequency (Hz)
 duration = 10;                  % Signal length (s)
 t = 0:1/Fs:duration-1/Fs;       % Time vector
 
-% SYNTHETIC ECG (sum of Gaussian P, Q, R, S, T waves)
+%% SYNTHETIC ECG (sum of Gaussian P, Q, R, S, T waves)
 HR = 75;                        % Heart rate (bpm)
 T = 60/HR;                      % Duration of one beat (s)
 ecg_phase = mod(t, T);          % Position within each beat
@@ -23,7 +23,7 @@ Tw =  0.35 * exp(-((ecg_phase-0.52)/0.07).^2);
 
 ECG = P + Q + R + S + Tw;
 
-% ADD NOISE
+%% ADD NOISE
 % 1. Baseline wander (0.3 Hz, respiration)
 baseline_noise = 0.3*sin(2*pi*0.3*t);
 
@@ -41,7 +41,7 @@ emg_noise = 0.08*emg_noise/sqrt(mean(emg_noise.^2));   % rms = 0.08
 total_noise = baseline_noise + power_noise + emg_noise;
 noisy_ECG   = ECG + total_noise;
 
-% FIGURE 1: SIGNAL AND NOISE COMPONENTS (single figure)
+%% FIGURE 1: SIGNAL AND NOISE COMPONENTS (single figure)
 figure('Name', 'Synthetic ECG and noise components', 'NumberTitle', 'off', ...
        'Position', [60 60 1200 700]);
 
@@ -76,9 +76,10 @@ f = (0:num_points-1) * Fs/(2*(num_points-1));
 
 D = struct('name', {}, 'b', {}, 'a', {});   % stores every design for the spec check
 
-% 1A. FIR HIGH-PASS (fc = 0.5 Hz, Hamming, N = 2400)
-fc = 0.5;                       % Cutoff frequency (Hz)
-N = 2400;                       % Filter order (even -> type I linear phase)
+%% 1A. FIR HIGH-PASS (fc = 0.5 Hz, Hamming, N = 2400)
+fc = 0.4;                       % midpoint of 0.3-0.5 Hz transition band
+N = 7200;                       % Hamming: 3.3*Fs/N = 0.165 Hz transition 
+                                % Filter order (even -> type I linear phase)
 fc_normalized = fc / Fs;
 n = 0:N;
 alpha = N/2;                    % Centre of symmetry (group delay in samples)
@@ -108,7 +109,7 @@ h_hp = h_hp .* window;
 plot_filter_suite('FIR High-Pass (0.5 Hz, Hamming, N = 2400)', h_hp, stp, f, mag, ph, z, p, Fs, [0 5], true);
 D(end+1) = struct('name', 'FIR High-Pass', 'b', h_hp, 'a', 1);
 
-% 1B. FIR LOW-PASS (fc = 100 Hz, Hamming, N = 120)
+%% 1B. FIR LOW-PASS (fc = 100 Hz, Hamming, N = 120)
 fc_lp = 100;
 N_lp = 120;
 n_lp = 0:N_lp;
@@ -131,7 +132,7 @@ end
 plot_filter_suite('FIR Low-Pass (100 Hz, Hamming, N = 120)', h_lp_ecg, stp, f, mag, ph, z, p, Fs, [80 120], false);
 D(end+1) = struct('name', 'FIR Low-Pass', 'b', h_lp_ecg, 'a', 1);
 
-% 1C. FIR NOTCH / BANDSTOP (50 Hz, edges 48-52 Hz, Blackman, N = 600)
+%% 1C. FIR NOTCH / BANDSTOP (50 Hz, edges 48-52 Hz, Blackman, N = 600)
 % N = 600 (not 300): Blackman main-lobe width ~ 5.5*Fs/N Hz. With N = 300 the
 % lobe (~6.6 Hz) is wider than the 4 Hz notch and the depth at 50 Hz is only
 % ~ -24 dB. N = 600 gives ~ -76 dB at 50 Hz.
@@ -166,7 +167,7 @@ write_coeffs(fid, 'FIR Low-Pass (N = 120, Hamming, fc = 100 Hz)', h_lp_ecg);
 write_coeffs(fid, 'FIR Notch (N = 600, Blackman, 48-52 Hz)', h_notch);
 fclose(fid);
 
-% 2. IIR BUTTERWORTH (HP 0.5 Hz order 2, LP 100 Hz order 4, notch 48-52 Hz order 4)
+%% 2. IIR BUTTERWORTH (HP 0.5 Hz order 2, LP 100 Hz order 4, notch 48-52 Hz order 4)
 [b_bw_hp, a_bw_hp] = design_butterworth_iir(2, 0.5, 'high', Fs);
 show_iir('IIR Butterworth High-Pass (0.5 Hz, order 2)', 'Butterworth HP', b_bw_hp, a_bw_hp, f, Fs, 1440, [0 5]);
 D(end+1) = struct('name', 'Butterworth HP', 'b', b_bw_hp, 'a', a_bw_hp);
@@ -179,7 +180,7 @@ D(end+1) = struct('name', 'Butterworth LP', 'b', b_bw_lp, 'a', a_bw_lp);
 show_iir('IIR Butterworth Notch (50 Hz, order 4)', 'Butterworth Notch', b_bw_nt, a_bw_nt, f, Fs, 200, [40 60]);
 D(end+1) = struct('name', 'Butterworth Notch', 'b', b_bw_nt, 'a', a_bw_nt);
 
-% 3. IIR CHEBYSHEV TYPE I (Rp = 0.5 dB)
+%% 3. IIR CHEBYSHEV TYPE I (Rp = 0.5 dB)
 Rp = 0.5;                       % Passband ripple (dB)
 
 [b_ch_hp, a_ch_hp] = design_cheby1_iir(2, Rp, 0.5, 'high', Fs);
@@ -194,8 +195,7 @@ D(end+1) = struct('name', 'Chebyshev LP', 'b', b_ch_lp, 'a', a_ch_lp);
 show_iir('IIR Chebyshev-I Notch (50 Hz, order 4, Rp = 0.5 dB)', 'Chebyshev Notch', b_ch_nt, a_ch_nt, f, Fs, 200, [40 60]);
 D(end+1) = struct('name', 'Chebyshev Notch', 'b', b_ch_nt, 'a', a_ch_nt);
 
-% 4. SPECIFICATION CHECK: gain (dB) at key frequencies, evaluated exactly
-% Compare these numbers with the specifications you defined in the report.
+% 4A SPECIFICATION CHECK: gain (dB) at key frequencies, evaluated exactly
 probe = [0.1 0.3 0.5 1 5 40 48 50 52 60 100 105 150];
 fprintf('\n%-18s %5s |', 'Filter', 'Order');
 fprintf('%8g', probe);
@@ -208,247 +208,42 @@ for k = 1:numel(D)
     fprintf('\n');
 end
 
-% 5. IMPLEMENTATION AND VALIDATION
 
-% Apply all three FIR filters in sequence:
-% High-pass -> Notch -> Low-pass
+%% 4B FILTER SPECIFICATION VALIDATION (all filters)
+Rp_target = 0.5;                    % max passband ripple (dB)
+As_target = 40;                     % min stopband attenuation (dB)
+fv = linspace(0, Fs/2, 20001);      % dense grid, ~0.009 Hz step
 
-fir_clean = run_cascade(ECG, ...
-    h_hp, 1, h_notch, 1, h_lp_ecg, 1);
+fprintf('\nFILTER SPECIFICATION VALIDATION (Rp <= %.1f dB, As >= %d dB)\n', Rp_target, As_target);
+fprintf('%-18s | %10s %6s | %10s %6s\n', 'Filter', 'Ripple(dB)', '', 'Atten(dB)', '');
+fprintf('%s\n', repmat('-', 1, 58));
 
-fir_noisy = run_cascade(noisy_ECG, ...
-    h_hp, 1, h_notch, 1, h_lp_ecg, 1);
+for k = 1:numel(D)
+    name = D(k).name;
+    H = 20*log10(max(abs(freq_resp(D(k).b, D(k).a, fv, Fs)), 1e-12));
 
+    % Band definitions for each filter type
+    if contains(name, 'High') || contains(name, 'HP')
+        pb = (fv >= 0.5) & (fv <= 100);
+        sb = (fv <= 0.3);
+    elseif contains(name, 'Low') || contains(name, 'LP')
+        pb = (fv <= 100);
+        sb = (fv >= 120);
+    else                                         % notch
+        pb = ((fv >= 0.5) & (fv <= 45)) | ((fv >= 55) & (fv <= 100));
+        sb = (fv >= 49.5) & (fv <= 50.5);
+    end
 
-% Apply Butterworth filters in sequence
+    ripple = max(H(pb)) - min(H(pb));            % peak-to-peak ripple
+    atten  = -max(H(sb));                        % worst-case stopband attenuation
 
-bw_clean = run_cascade(ECG, ...
-    b_bw_hp, a_bw_hp, b_bw_nt, a_bw_nt, b_bw_lp, a_bw_lp);
+    if ripple <= Rp_target + 1e-6, r_ok = 'PASS'; else, r_ok = 'FAIL'; end
+    if atten  >= As_target,        a_ok = 'PASS'; else, a_ok = 'FAIL'; end
 
-bw_noisy = run_cascade(noisy_ECG, ...
-    b_bw_hp, a_bw_hp, b_bw_nt, a_bw_nt, b_bw_lp, a_bw_lp);
+    fprintf('%-18s | %10.2f %6s | %10.2f %6s\n', name, ripple, r_ok, atten, a_ok);
+end
 
 
-% Apply Chebyshev filters in sequence
-
-ch_clean = run_cascade(ECG, ...
-    b_ch_hp, a_ch_hp, b_ch_nt, a_ch_nt, b_ch_lp, a_ch_lp);
-
-ch_noisy = run_cascade(noisy_ECG, ...
-    b_ch_hp, a_ch_hp, b_ch_nt, a_ch_nt, b_ch_lp, a_ch_lp);
-
-
-% 5A. TIME-DOMAIN COMPARISON
-
-% Ignore startup transients.
-% FIR cascade order = 2400 + 600 + 120 = 3120.
-% IIR filters are allowed a shorter settling period.
-
-fir_start = 3121;
-iir_start = 2*Fs + 1;
-
-idx_fir = fir_start:length(t);
-idx_bw = iir_start:length(t);
-idx_ch = iir_start:length(t);
-
-% Plot two seconds from each valid region.
-
-plot_len = 2*Fs;
-
-idx_plot_fir = idx_fir(1):idx_fir(1)+plot_len-1;
-idx_plot_bw = idx_bw(1):idx_bw(1)+plot_len-1;
-idx_plot_ch = idx_ch(1):idx_ch(1)+plot_len-1;
-
-figure('Name','ECG Denoising - Time Domain Comparison', ...
-       'NumberTitle','off','Position',[100 100 1200 750]);
-
-subplot(3,1,1);
-plot(t(idx_plot_fir), fir_clean(idx_plot_fir),'k--');
-hold on;
-plot(t(idx_plot_fir), fir_noisy(idx_plot_fir));
-grid on;
-title('FIR Denoised ECG');
-xlabel('Time (s)');
-ylabel('Amplitude');
-legend('Filtered clean ECG','Filtered noisy ECG');
-
-subplot(3,1,2);
-plot(t(idx_plot_bw), bw_clean(idx_plot_bw),'k--');
-hold on;
-plot(t(idx_plot_bw), bw_noisy(idx_plot_bw));
-grid on;
-title('Butterworth Denoised ECG');
-xlabel('Time (s)');
-ylabel('Amplitude');
-legend('Filtered clean ECG','Filtered noisy ECG');
-
-subplot(3,1,3);
-plot(t(idx_plot_ch), ch_clean(idx_plot_ch),'k--');
-hold on;
-plot(t(idx_plot_ch), ch_noisy(idx_plot_ch));
-grid on;
-title('Chebyshev Type I Denoised ECG');
-xlabel('Time (s)');
-ylabel('Amplitude');
-legend('Filtered clean ECG','Filtered noisy ECG');
-
-
-% 5B. SNR CALCULATION
-
-% Input SNR is calculated before filtering.
-% Output SNR compares filtered clean ECG with filtered noise.
-% This separates noise suppression from the filter's own
-% effect on the ECG waveform.
-
-input_snr_fir = 10*log10( ...
-    sum(ECG(idx_fir).^2) / sum(total_noise(idx_fir).^2));
-
-output_snr_fir = 10*log10( ...
-    sum(fir_clean(idx_fir).^2) / ...
-    sum((fir_noisy(idx_fir)-fir_clean(idx_fir)).^2));
-
-input_snr_bw = 10*log10( ...
-    sum(ECG(idx_bw).^2) / sum(total_noise(idx_bw).^2));
-
-output_snr_bw = 10*log10( ...
-    sum(bw_clean(idx_bw).^2) / ...
-    sum((bw_noisy(idx_bw)-bw_clean(idx_bw)).^2));
-
-input_snr_ch = 10*log10( ...
-    sum(ECG(idx_ch).^2) / sum(total_noise(idx_ch).^2));
-
-output_snr_ch = 10*log10( ...
-    sum(ch_clean(idx_ch).^2) / ...
-    sum((ch_noisy(idx_ch)-ch_clean(idx_ch)).^2));
-
-snr_improvement_fir = output_snr_fir-input_snr_fir;
-snr_improvement_bw = output_snr_bw-input_snr_bw;
-snr_improvement_ch = output_snr_ch-input_snr_ch;
-
-fprintf('\n========== SNR COMPARISON ==========\n');
-fprintf('FIR input SNR:       %.2f dB\n',input_snr_fir);
-fprintf('FIR output SNR:      %.2f dB\n',output_snr_fir);
-fprintf('FIR improvement:     %.2f dB\n',snr_improvement_fir);
-
-fprintf('\nButterworth input SNR:   %.2f dB\n',input_snr_bw);
-fprintf('Butterworth output SNR:  %.2f dB\n',output_snr_bw);
-fprintf('Butterworth improvement: %.2f dB\n',snr_improvement_bw);
-
-fprintf('\nChebyshev input SNR:     %.2f dB\n',input_snr_ch);
-fprintf('Chebyshev output SNR:    %.2f dB\n',output_snr_ch);
-fprintf('Chebyshev improvement:   %.2f dB\n',snr_improvement_ch);
-
-
-% 5C. WELCH POWER SPECTRAL DENSITY (PSD)
-
-% Use 2-second segments, 50 percent overlap, and 1024 FFT points.
-
-segment_length = 2*Fs;
-overlap_length = Fs;
-nfft = 1024;
-
-[f_psd, psd_noisy] = welch_manual( ...
-    noisy_ECG,Fs,segment_length,overlap_length,nfft);
-
-[~, psd_fir] = welch_manual( ...
-    fir_noisy(idx_fir),Fs,segment_length,overlap_length,nfft);
-
-[~, psd_bw] = welch_manual( ...
-    bw_noisy(idx_bw),Fs,segment_length,overlap_length,nfft);
-
-[~, psd_ch] = welch_manual( ...
-    ch_noisy(idx_ch),Fs,segment_length,overlap_length,nfft);
-
-figure('Name','Welch PSD Comparison', ...
-       'NumberTitle','off','Position',[100 100 1100 650]);
-
-plot(f_psd,10*log10(max(psd_noisy,1e-12)));
-hold on;
-plot(f_psd,10*log10(max(psd_fir,1e-12)));
-plot(f_psd,10*log10(max(psd_bw,1e-12)));
-plot(f_psd,10*log10(max(psd_ch,1e-12)));
-
-grid on;
-xlim([0 180]);
-xlabel('Frequency (Hz)');
-ylabel('Power/Frequency (dB/Hz)');
-title('Welch Power Spectral Density Comparison');
-legend('Original noisy ECG','FIR','Butterworth','Chebyshev');
-
-
-% 5D. STFT SPECTROGRAM COMPARISON
-
-% Use the same segment length and hop for all signals.
-
-stft_window = 256;
-stft_hop = 64;
-stft_nfft = 512;
-
-[f_stft,t_stft,S_noisy] = stft_manual( ...
-    noisy_ECG,Fs,stft_window,stft_hop,stft_nfft);
-
-[~,t_fir,S_fir] = stft_manual( ...
-    fir_noisy(idx_fir),Fs,stft_window,stft_hop,stft_nfft);
-
-[~,t_bw,S_bw] = stft_manual( ...
-    bw_noisy(idx_bw),Fs,stft_window,stft_hop,stft_nfft);
-
-[~,t_ch,S_ch] = stft_manual( ...
-    ch_noisy(idx_ch),Fs,stft_window,stft_hop,stft_nfft);
-
-figure('Name','STFT Spectrogram Comparison', ...
-       'NumberTitle','off','Position',[100 100 1200 850]);
-
-subplot(4,1,1);
-imagesc(t_stft,f_stft,10*log10(max(S_noisy,1e-12)));
-axis xy;
-ylim([0 150]);
-colorbar;
-title('Original Noisy ECG');
-ylabel('Frequency (Hz)');
-
-subplot(4,1,2);
-imagesc(t_fir,f_stft,10*log10(max(S_fir,1e-12)));
-axis xy;
-ylim([0 150]);
-colorbar;
-title('FIR Filtered ECG');
-ylabel('Frequency (Hz)');
-
-subplot(4,1,3);
-imagesc(t_bw,f_stft,10*log10(max(S_bw,1e-12)));
-axis xy;
-ylim([0 150]);
-colorbar;
-title('Butterworth Filtered ECG');
-ylabel('Frequency (Hz)');
-
-subplot(4,1,4);
-imagesc(t_ch,f_stft,10*log10(max(S_ch,1e-12)));
-axis xy;
-ylim([0 150]);
-colorbar;
-title('Chebyshev Filtered ECG');
-xlabel('Time (s)');
-ylabel('Frequency (Hz)');
-
-
-% 5E. SNR IMPROVEMENT SUMMARY
-
-fprintf('\n========== FINAL COMPARISON ==========\n');
-fprintf('%-18s %12s %12s %15s\n', ...
-    'Filter','Input SNR','Output SNR','Improvement');
-
-fprintf('%-18s %10.2f %12.2f %12.2f dB\n', ...
-    'FIR',input_snr_fir,output_snr_fir,snr_improvement_fir);
-
-fprintf('%-18s %10.2f %12.2f %12.2f dB\n', ...
-    'Butterworth',input_snr_bw,output_snr_bw,snr_improvement_bw);
-
-fprintf('%-18s %10.2f %12.2f %12.2f dB\n', ...
-    'Chebyshev',input_snr_ch,output_snr_ch,snr_improvement_ch);
-
-fprintf('\nImplementation and validation completed.\n');
 
 %%  HELPER FUNCTIONS
 
